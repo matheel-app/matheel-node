@@ -110,6 +110,8 @@ Keep the key and the device token on your server, never in an app.
 Docs: https://matheel.app/en/docs · Node.js guide: https://matheel.app/en/zatca-integration/nodejs ·
 API reference for agents: https://matheel.app/llms.txt
 
+Guides: [custom ERP or POS](https://matheel.app/en/zatca-api-for-custom-erp) · [build it or use an API](https://matheel.app/en/zatca-build-vs-buy) · [what integration costs](https://matheel.app/en/zatca-integration-cost)
+
 ## عربي
 
 مكتبة ماثل الرسمية لـ Node.js: أرسل فاتورة زاتكا (المرحلة الثانية) بطلب واحد، ويرجع لك رد الهيئة والـ XML والـ QR والـ PDF.
