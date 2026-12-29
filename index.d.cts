@@ -62,12 +62,14 @@ export declare class MatheelError extends Error {
   body: any;
   /** body.error (string or .code), else "zatca_rejected" when ZATCA's errors are present, else "http_<status>". */
   code: string;
+  /** The request field the API named (body.error.field), or null. */
+  field: string | null;
   /** The Retry-After header in seconds, when sent (409 filing_in_progress sends 5). */
   retryAfter: number | null;
 }
 
-/** What to do with an error: resend the same request later, fix the document, or have a person look. */
-export type ErrorClass = "retry" | "permanent" | "attention";
+/** What to do with an error: resend the same request later, fix the document, have a person look, or nothing (already filed). */
+export type ErrorClass = "retry" | "permanent" | "attention" | "already_filed";
 
 /** Classifies an error per the API contract; anything that is not a MatheelError is "attention". */
 export declare function classify(error: unknown): ErrorClass;

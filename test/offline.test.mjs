@@ -251,3 +251,20 @@ test("classify follows the API contract", () => {
   ];
   for (const [error, expected] of cases) assert.equal(classify(error), expected, error.message);
 });
+
+test("the exception carries the API's message and field, for both error shapes", () => {
+  const e = new MatheelError(422, { error: { code: "unknown_field", field: "invoice.line_items[].discont", message: "not a Matheel field." } });
+  assert.equal(e.message, "Matheel 422 unknown_field: not a Matheel field. (field: invoice.line_items[].discont)");
+  assert.equal(e.field, "invoice.line_items[].discont");
+  assert.equal(classify(e), "permanent");
+  assert.equal(new MatheelError(401, { error: "invalid_api_key" }).message, "Matheel 401 invalid_api_key");
+  assert.match(new MatheelError(422, { error: { code: "missing_fields", fields: ["a", "b"] } }).message, /\(fields: a, b\)$/);
+  assert.equal(classify(new MatheelError(409, { error: { code: "already_filed" } })), "already_filed");
+});
+
+test("fileWithStore sends nothing when the store has no token", async () => {
+  const calls = [];
+  const m = new Matheel(null, undefined, { fetch: mockFetch([], calls) });
+  await assert.rejects(m.fileWithStore({ read: () => "", write: () => {} }, {}), /No device token/);
+  assert.equal(calls.length, 0);
+});

@@ -11,13 +11,26 @@ class MatheelError extends Error {
   /** Builds the error from the HTTP status, the parsed response body and the Retry-After header (seconds, or null). */
   constructor(status, body, retryAfter = null) {
     const code = errorCode(status, body);
-    super(`Matheel ${status}: ${code}`);
+    const detail = errorDetail(body);
+    super(`Matheel ${status} ${code}${detail.text}`);
     this.name = "MatheelError";
     this.status = status;
     this.body = body;
     this.code = code;
+    this.field = detail.field;
     this.retryAfter = retryAfter;
   }
+}
+
+/** The API's own words for an error body (`{error:{message,field,fields}}` or `{error:"code", message}`): message text and field. */
+function errorDetail(body) {
+  const error = body && typeof body.error === "object" && body.error ? body.error : body || {};
+  const fields = Array.isArray(error.fields) ? error.fields.map((f) => (typeof f === "string" ? f : f.field)).join(", ") : "";
+  const message = typeof error.message === "string" ? error.message : typeof error.detail === "string" ? error.detail : "";
+  const field = typeof error.field === "string" ? error.field : null;
+  let text = message ? `: ${message}` : "";
+  if (field || fields) text += ` (${field ? "field" : "fields"}: ${field || fields})`;
+  return { field, text };
 }
 
 // What the caller should do with an error, per the API contract (https://matheel.app/llms.txt).
@@ -25,14 +38,18 @@ const RETRY_CODES = new Set([
   "network_error", "invalid_response", "device_token_reused", "filing_in_progress", "filing_outcome_unknown",
   "zatca_unavailable", "filing_failed", "billing_unavailable", "sandbox_rate_limited",
 ]);
-const PERMANENT_CODES = new Set(["zatca_rejected", "invalid", "missing_fields", "invalid_amount", "validation_failed"]);
+const PERMANENT_CODES = new Set([
+  "zatca_rejected", "invalid", "missing_fields", "invalid_amount", "validation_failed", "unknown_field", "misplaced_field",
+]);
 
 /**
- * "retry" (send the same request again later: same token, same invoice.uuid), "permanent" (fix the document) or
+ * "already_filed" (ZATCA accepted this uuid earlier: it is filed, keep your saved copy, never resend it), "retry"
+ * (send the same request again later: same token, same invoice.uuid), "permanent" (fix the document) or
  * "attention" (a person must act: key, plan, certificate, an earlier unanswered document, anything unknown).
  */
 function classify(error) {
   if (!(error instanceof MatheelError)) return "attention";
+  if (error.code === "already_filed") return "already_filed";
   if (RETRY_CODES.has(error.code)) return "retry";
   if (PERMANENT_CODES.has(error.code)) return "permanent";
   if (error.status === 0 || error.status === 429 || error.status >= 500) return "retry";
@@ -139,8 +156,12 @@ class Matheel {
    * `uuid` is put into an invoice that has none: pass one per business document so a resend is never filed twice.
    */
   async fileWithStore(store, invoice, { pdf, retries = 3, uuid, ...rest } = {}) {
+    const requireToken = (token) => {
+      if (!token) throw new Error("No device token in your store: save the device_token from onboard() there first. Nothing was sent.");
+      return token;
+    };
     if (uuid && invoice && !invoice.uuid) invoice = { ...invoice, uuid };
-    let deviceToken = await store.read();
+    let deviceToken = requireToken(await store.read());
     for (let attempt = 0; ; attempt++) {
       try {
         const res = await this.fileInvoice({ ...rest, deviceToken, invoice, pdf });
@@ -153,7 +174,7 @@ class Matheel {
           await store.write(latest);
           deviceToken = latest;
         } else if (e.code === "device_token_reused") {
-          deviceToken = await store.read(); // no latest token in the answer: another writer may have stored it
+          deviceToken = requireToken(await store.read()); // no latest token in the answer: another writer may have stored it
         } else if (e.code === "filing_in_progress") {
           await this.wait(Math.min(e.retryAfter ?? 5, 10) * 1000);
         } else {
